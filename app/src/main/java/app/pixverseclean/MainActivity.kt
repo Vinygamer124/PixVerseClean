@@ -9,6 +9,8 @@ import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.PowerManager
+import android.provider.Settings
 import android.provider.OpenableColumns
 import android.view.Gravity
 import android.view.View
@@ -26,7 +28,7 @@ class MainActivity : Activity() {
     private val textMain = Color.parseColor("#F2F4F8")
     private val textDim = Color.parseColor("#9AA3B2")
 
-    private var mode = Mode.FAST
+    private var mode = Mode.MIGAN
     private var maskUri: Uri? = null
     private lateinit var maskLabel: TextView
     private val modeButtons = LinkedHashMap<Mode, TextView>()
@@ -69,7 +71,7 @@ class MainActivity : Activity() {
         }
 
         root.addView(label("PixVerse Clean", 26f, textMain, bold = true))
-        root.addView(label("Xoá watermark PixVerse.ai khỏi video bằng inpainting cổ điển, không dùng AI.", 14f, textDim).apply {
+        root.addView(label("Xoá watermark PixVerse.ai khỏi video: MI-GAN (AI, GPU) hoặc inpainting cổ điển.", 14f, textDim).apply {
             setPadding(0, dp(6), 0, dp(20))
         })
 
@@ -95,6 +97,8 @@ class MainActivity : Activity() {
         refreshMask()
 
         root.addView(pill("Chọn video để xử lý", accent, Color.WHITE) { pick() })
+        root.addView(pill("Cho phép chạy ngầm (tắt tối ưu pin)", card, textDim) { allowBackground() },
+            LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
 
         bar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
             max = 100
@@ -167,6 +171,19 @@ class MainActivity : Activity() {
         textSize = size
         setTextColor(color)
         if (bold) typeface = Typeface.DEFAULT_BOLD
+    }
+
+    private fun allowBackground() {
+        val pm = getSystemService(PowerManager::class.java)
+        if (pm.isIgnoringBatteryOptimizations(packageName)) {
+            status.text = "Đã cho phép chạy ngầm"
+            return
+        }
+        runCatching {
+            startActivity(
+                Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName"))
+            )
+        }
     }
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()

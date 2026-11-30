@@ -13,7 +13,10 @@ import org.opencv.photo.Photo
 /** Xoá vùng mặt nạ bằng inpainting cổ điển (không AI). Sửa trực tiếp trên `frame`. */
 object Inpainter {
 
-    fun clean(frame: Mat, mask: Mat, mode: Mode, gl: GlClone? = null, onStep: ((String) -> Unit)? = null) {
+    fun clean(
+        frame: Mat, mask: Mat, mode: Mode, gl: GlClone? = null, ai: MiGan? = null,
+        onStep: ((String) -> Unit)? = null
+    ) {
         val bb = Imgproc.boundingRect(mask)
         if (bb.width <= 0 || bb.height <= 0) return
         val s = maxOf(1.0, frame.cols() / 768.0)
@@ -23,6 +26,18 @@ object Inpainter {
         val x1 = minOf(frame.cols(), bb.x + bb.width + pad)
         val y1 = minOf(frame.rows(), bb.y + bb.height + pad)
         val r = Rect(x0, y0, x1 - x0, y1 - y0)
+        if (mode == Mode.MIGAN && ai != null && !ai.broken) {
+            val ok = try {
+                migan(frame, mask, bb, s, ai)
+            } catch (e: CancelledException) {
+                throw e
+            } catch (e: Throwable) {
+                ai.broken = true            // lỗi model -> các frame sau dùng Telea
+                onStep?.invoke("MI-GAN lỗi: ${e.message?.take(80)} → dùng Telea")
+                false
+            }
+            if (ok) return
+        }
         if (mode == Mode.CLONE && gl != null && !gl.broken) {
             val ok = try {
                 cloneGl(frame, mask, r, s, gl, onStep)
@@ -45,6 +60,24 @@ object Inpainter {
         val inp = mat()
         Photo.inpaint(crop, mc, inp, 6.0 * s, Photo.INPAINT_TELEA)
         blendBack(crop, inp, mc, s, grain = true)
+    }
+
+    // ---------- MI-GAN: AI inpainting (ONNX Runtime, NNAPI GPU/NPU hoặc CPU), xem MiGan.kt ----------
+    private fun migan(frame: Mat, mask: Mat, bb: Rect, s: Double, ai: MiGan): Boolean = scoped {
+        // Cửa sổ ngữ cảnh quanh mặt nạ: ~1.6x cạnh dài của bbox, ép về 512x512 trong MiGan.
+        val minPad = (24 * s).toInt()
+        val want = (maxOf(bb.width, bb.height) * 1.6).toInt()
+        val cw = minOf(frame.cols(), maxOf(want, bb.width + 2 * minPad))
+        val ch = minOf(frame.rows(), maxOf(want, bb.height + 2 * minPad))
+        val cx = (bb.x + bb.width / 2 - cw / 2).coerceIn(0, frame.cols() - cw)
+        val cy = (bb.y + bb.height / 2 - ch / 2).coerceIn(0, frame.rows() - ch)
+        val wr = Rect(cx, cy, cw, ch)
+
+        val crop = Mat(frame, wr)
+        val hole = Mat(mask, wr).clone().keep()
+        val res = ai.fill(crop, hole).keep()
+        blendBack(crop, res, hole, s, grain = true)
+        true
     }
 
     // ---------- Clone: PatchMatch trên GPU (OpenGL ES 3.0), xem GlClone.kt ----------

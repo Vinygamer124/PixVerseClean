@@ -42,6 +42,7 @@ class VideoCleaner(
 
     private var totalFrames = 0
     private var gl: GlClone? = null
+    private var ai: MiGan? = null
     private var pass2Start = 0L
     private var lastEmit = 0L
 
@@ -75,7 +76,11 @@ class VideoCleaner(
         val per = if (i > 0) el / i else 0.0
         val eta = if (i > 0) fmtDur(per * (n - i)) else "…"
         val pct = 20 + (i * 78L / n).toInt().coerceIn(0, 78)
-        val fb = if (mode == Mode.CLONE && gl?.broken != false) " · Telea dự phòng" else ""
+        val fb = when {
+            mode == Mode.CLONE && gl?.broken != false -> " · Telea dự phòng"
+            mode == Mode.MIGAN -> ai?.takeIf { !it.broken }?.let { " · " + it.backend.label } ?: " · Telea dự phòng"
+            else -> ""
+        }
         val l1 = "Lượt 2/2 · ${mode.label}$fb" + if (maskUri != null) " · mask ngoài" else ""
         val l2 = "Frame ${i + 1}/$n · " + String.format(Locale.US, "%.2f", per) + " s/frame · còn ~$eta"
         progress(if (extra.isEmpty()) "$l1\n$l2" else "$l1\n$l2\n$extra", pct)
@@ -326,6 +331,16 @@ class VideoCleaner(
             }
         }
 
+        if (mode == Mode.MIGAN) {
+            progress("Lượt 2/2 · nạp MI-GAN\n(lần đầu đo tốc độ GPU/CPU, mất vài giây)", 20)
+            ai = try {
+                MiGan(ctx)
+            } catch (e: Throwable) {
+                progress("Cảnh báo: MI-GAN lỗi (${e.message?.take(120)}) → dùng Telea thay cho MI-GAN", 20)
+                null
+            }
+        }
+
         val swap = info.rotation == 90 || info.rotation == 270
         val uw = if (swap) info.h else info.w
         val uh = if (swap) info.w else info.h
@@ -357,7 +372,7 @@ class VideoCleaner(
                     outFrame = Mat()
                     Imgproc.cvtColor(full, outFrame, Imgproc.COLOR_GRAY2BGR)
                 } else {
-                    Inpainter.clean(frame, full, mode, gl) { step -> report2(i, step) }
+                    Inpainter.clean(frame, full, mode, gl, ai) { step -> report2(i, step) }
                 }
                 full.release()
 
@@ -387,6 +402,8 @@ class VideoCleaner(
         } finally {
             runCatching { gl?.close() }
             gl = null
+            runCatching { ai?.close() }
+            ai = null
             runCatching { enc.stop() }
             enc.release()
             runCatching { muxer.release() }

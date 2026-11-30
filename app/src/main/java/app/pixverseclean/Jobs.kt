@@ -6,6 +6,7 @@ import android.os.Looper
 import java.util.concurrent.ConcurrentLinkedQueue
 
 enum class Mode(val label: String) {
+    MIGAN("MI-GAN · AI (GPU)"),
     FAST("Nhanh · Telea"),
     CLONE("Clone · giữ chi tiết"),
     MASK("Chỉ xuất mặt nạ")
