@@ -14,7 +14,7 @@ import org.opencv.photo.Photo
 object Inpainter {
 
     fun clean(
-        frame: Mat, mask: Mat, mode: Mode, gl: GlClone? = null, ai: MiGan? = null,
+        frame: Mat, mask: Mat, mode: Mode, gl: GlClone? = null, ai: AiModel? = null,
         onStep: ((String) -> Unit)? = null
     ) {
         val bb = Imgproc.boundingRect(mask)
@@ -26,14 +26,14 @@ object Inpainter {
         val x1 = minOf(frame.cols(), bb.x + bb.width + pad)
         val y1 = minOf(frame.rows(), bb.y + bb.height + pad)
         val r = Rect(x0, y0, x1 - x0, y1 - y0)
-        if (mode == Mode.MIGAN && ai != null && !ai.broken) {
+        if (mode.model != null && ai != null && !ai.broken) {
             val ok = try {
                 migan(frame, mask, bb, s, ai)
             } catch (e: CancelledException) {
                 throw e
             } catch (e: Throwable) {
                 ai.broken = true            // lỗi model -> các frame sau dùng Telea
-                onStep?.invoke("MI-GAN lỗi: ${e.message?.take(80)} → dùng Telea")
+                onStep?.invoke("${mode.model?.title} lỗi: ${e.message?.take(80)} → dùng Telea")
                 false
             }
             if (ok) return
@@ -62,9 +62,9 @@ object Inpainter {
         blendBack(crop, inp, mc, s, grain = true)
     }
 
-    // ---------- MI-GAN: AI inpainting (ONNX Runtime, NNAPI GPU/NPU hoặc CPU), xem MiGan.kt ----------
-    private fun migan(frame: Mat, mask: Mat, bb: Rect, s: Double, ai: MiGan): Boolean = scoped {
-        // Cửa sổ ngữ cảnh quanh mặt nạ: ~1.6x cạnh dài của bbox, ép về 512x512 trong MiGan.
+    // ---------- MI-GAN: AI inpainting (ONNX Runtime, NNAPI GPU/NPU hoặc CPU), xem AiModel.kt ----------
+    private fun migan(frame: Mat, mask: Mat, bb: Rect, s: Double, ai: AiModel): Boolean = scoped {
+        // Cửa sổ ngữ cảnh quanh mặt nạ: ~1.6x cạnh dài của bbox, ép về 512x512 trong AiModel.
         val minPad = (24 * s).toInt()
         val want = (maxOf(bb.width, bb.height) * 1.6).toInt()
         val cw = minOf(frame.cols(), maxOf(want, bb.width + 2 * minPad))

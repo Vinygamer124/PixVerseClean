@@ -5,8 +5,10 @@ import android.os.Handler
 import android.os.Looper
 import java.util.concurrent.ConcurrentLinkedQueue
 
-enum class Mode(val label: String) {
-    MIGAN("MI-GAN · AI (GPU)"),
+enum class Mode(val label: String, val model: ModelSpec? = null) {
+    MIGAN("MI-GAN · AI (GPU)", Models.MIGAN),
+    DEEPFILL("DeepFill v2 · AI", Models.DEEPFILL),
+    LAMA("LaMa INT4/INT8 · AI (rất nặng)", Models.LAMA),
     FAST("Nhanh · Telea"),
     CLONE("Clone · giữ chi tiết"),
     MASK("Chỉ xuất mặt nạ")

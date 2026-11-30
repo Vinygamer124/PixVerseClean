@@ -42,7 +42,7 @@ class VideoCleaner(
 
     private var totalFrames = 0
     private var gl: GlClone? = null
-    private var ai: MiGan? = null
+    private var ai: AiModel? = null
     private var pass2Start = 0L
     private var lastEmit = 0L
 
@@ -78,7 +78,7 @@ class VideoCleaner(
         val pct = 20 + (i * 78L / n).toInt().coerceIn(0, 78)
         val fb = when {
             mode == Mode.CLONE && gl?.broken != false -> " · Telea dự phòng"
-            mode == Mode.MIGAN -> ai?.takeIf { !it.broken }?.let { " · " + it.backend.label } ?: " · Telea dự phòng"
+            mode.model != null -> ai?.takeIf { !it.broken }?.let { " · " + it.backend.label } ?: " · Telea dự phòng"
             else -> ""
         }
         val l1 = "Lượt 2/2 · ${mode.label}$fb" + if (maskUri != null) " · mask ngoài" else ""
@@ -331,12 +331,15 @@ class VideoCleaner(
             }
         }
 
-        if (mode == Mode.MIGAN) {
-            progress("Lượt 2/2 · nạp MI-GAN\n(lần đầu đo tốc độ GPU/CPU, mất vài giây)", 20)
+        mode.model?.let { spec ->
             ai = try {
-                MiGan(ctx)
+                val f = ModelStore.ensure(ctx, spec, { Jobs.cancel }) { t, pct -> progress(t, pct) }
+                progress("Lượt 2/2 · nạp ${spec.title}\n(lần đầu đo tốc độ GPU/CPU, có thể mất vài chục giây)", 20)
+                AiModel(ctx, spec, f)
+            } catch (e: CancelledException) {
+                throw e
             } catch (e: Throwable) {
-                progress("Cảnh báo: MI-GAN lỗi (${e.message?.take(120)}) → dùng Telea thay cho MI-GAN", 20)
+                progress("Cảnh báo: ${spec.title} lỗi (${e.message?.take(120)}) → dùng Telea", 20)
                 null
             }
         }

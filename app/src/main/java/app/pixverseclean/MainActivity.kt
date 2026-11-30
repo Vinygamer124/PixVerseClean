@@ -81,7 +81,7 @@ class MainActivity : Activity() {
             setPadding(0, dp(8), 0, dp(16))
         }
         for (m in Mode.values()) {
-            val b = pill(m.label) { mode = m; refreshModes() }
+            val b = pill(m.label) { mode = m; refreshModes(); prefetch(m) }
             modeButtons[m] = b
             row.addView(b, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
         }
@@ -142,12 +142,29 @@ class MainActivity : Activity() {
     private fun refreshModes() {
         for ((m, b) in modeButtons) {
             val on = m == mode
+            b.text = m.label + (m.model?.let { if (ModelStore.has(this, it)) "  ✓ đã tải" else "  ⬇ ${it.sizeMb} MB" } ?: "")
             (b.background as GradientDrawable).apply {
                 setColor(if (on) accent else card)
                 setStroke(dp(1), if (on) accent else Color.parseColor("#2A3140"))
             }
             b.setTextColor(if (on) Color.WHITE else textDim)
         }
+    }
+
+    private fun prefetch(m: Mode) {
+        val spec = m.model ?: return
+        if (ModelStore.has(this, spec)) return
+        status.text = "Đang chuẩn bị tải ${spec.title}…"
+        Thread {
+            try {
+                ModelStore.ensure(applicationContext, spec, { false }) { t, pct ->
+                    runOnUiThread { status.text = t; bar.progress = pct }
+                }
+                runOnUiThread { status.text = "Đã tải ${spec.title}"; bar.progress = 0; refreshModes() }
+            } catch (e: Throwable) {
+                runOnUiThread { status.text = "Lỗi tải ${spec.title}: ${e.message}"; bar.progress = 0 }
+            }
+        }.start()
     }
 
     private fun pill(text: String, bgColor: Int = card, fg: Int = textDim, onClick: () -> Unit): TextView =

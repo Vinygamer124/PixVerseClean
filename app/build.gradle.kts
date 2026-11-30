@@ -25,12 +25,10 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
     kotlinOptions { jvmTarget = "17" }
-    // model ONNX nằm trong assets: không nén để nạp nhanh
-    androidResources { noCompress += "onnx" }
 }
 
 dependencies {
     implementation("org.opencv:opencv:4.9.0")
-    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.20.0")
+    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.27.0")
     implementation("androidx.core:core-ktx:1.13.1")
 }
