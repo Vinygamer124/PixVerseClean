@@ -9,6 +9,7 @@ import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
+import android.os.SystemClock
 import org.opencv.android.OpenCVLoader
 import kotlin.concurrent.thread
 
@@ -72,7 +73,12 @@ class CleanService : Service() {
         return START_NOT_STICKY
     }
 
+    private var lastNotify = 0L
+
     private fun update(text: String, percent: Int) {
+        val now = SystemClock.elapsedRealtime()
+        if (percent < 100 && now - lastNotify < 700) return     // tránh spam thông báo mỗi frame
+        lastNotify = now
         getSystemService(NotificationManager::class.java).notify(1, notif(text, percent))
     }
 
@@ -80,7 +86,8 @@ class CleanService : Service() {
         Notification.Builder(this, CH)
             .setSmallIcon(android.R.drawable.stat_sys_download)
             .setContentTitle("PixVerse Clean")
-            .setContentText(text)
+            .setContentText(text.substringBefore('\n'))
+            .setStyle(Notification.BigTextStyle().bigText(text))
             .setProgress(100, percent, false)
             .setOngoing(true)
             .build()

@@ -45,8 +45,9 @@ class MainActivity : Activity() {
         Jobs.listener = { text, percent ->
             status.text = text
             bar.progress = percent
-            if (text.startsWith("Xong") || text.startsWith("Lỗi") || text.contains("Lỗi:") || text == "Đã huỷ") {
-                log.append(text + "\n")
+            val head = text.substringBefore('\n')
+            if (head.contains("Xong") || head.contains("Lỗi") || head.contains("Cảnh báo") || head == "Đã huỷ") {
+                log.append(head + "\n")
             }
         }
     }

@@ -9,6 +9,7 @@ import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.media.MediaMuxer
 import android.net.Uri
+import android.os.SystemClock
 import android.provider.MediaStore
 import android.provider.OpenableColumns
 import org.opencv.core.Core
@@ -18,6 +19,7 @@ import org.opencv.core.MatOfByte
 import org.opencv.imgcodecs.Imgcodecs
 import org.opencv.imgproc.Imgproc
 import java.nio.ByteBuffer
+import java.util.Locale
 
 /**
  * Pipeline: giải mã (MediaCodec, buffer YUV) -> tìm mặt nạ (lượt 1) -> inpainting (lượt 2)
@@ -36,12 +38,44 @@ class VideoCleaner(
         val bitrate: Int, val durationUs: Long
     )
 
+    private var totalFrames = 0
+    private var gl: GlClone? = null
+    private var pass2Start = 0L
+    private var lastEmit = 0L
+
     fun run(): Uri {
         val info = probe()
-        progress("Lượt 1/2 · dò mặt nạ watermark", 0)
+        totalFrames = if (info.durationUs > 0) (info.durationUs * info.fps / 1_000_000L).toInt() else 0
+        progress("Lượt 1/2 · dò mặt nạ watermark\nđang bắt đầu…", 0)
         val masks = scanMasks(info)
-        progress("Lượt 2/2 · xoá watermark (${mode.label})", 20)
+        totalFrames = masks.size
+        progress("Lượt 2/2 · xoá watermark (${mode.label})\nđang khởi tạo…", 20)
         return encodePass(info, masks)
+    }
+
+    private fun fmtDur(sec: Double): String {
+        val s = sec.toLong()
+        return when {
+            s >= 3600 -> "${s / 3600} giờ ${(s % 3600) / 60} phút"
+            s >= 60 -> "${s / 60} phút ${s % 60} giây"
+            else -> "$s giây"
+        }
+    }
+
+    /** Báo tiến trình lượt 2: frame đang xử lý, tốc độ, thời gian còn lại, bước con (GPU). */
+    private fun report2(i: Int, extra: String, force: Boolean = false) {
+        val now = SystemClock.elapsedRealtime()
+        if (!force && now - lastEmit < 250) return
+        lastEmit = now
+        val n = maxOf(totalFrames, i + 1)
+        val el = (now - pass2Start) / 1000.0
+        val per = if (i > 0) el / i else 0.0
+        val eta = if (i > 0) fmtDur(per * (n - i)) else "…"
+        val pct = 20 + (i * 78L / n).toInt().coerceIn(0, 78)
+        val fb = if (mode == Mode.CLONE && gl?.broken != false) " · Telea dự phòng" else ""
+        val l1 = "Lượt 2/2 · ${mode.label}$fb"
+        val l2 = "Frame ${i + 1}/$n · " + String.format(Locale.US, "%.2f", per) + " s/frame · còn ~$eta"
+        progress(if (extra.isEmpty()) "$l1\n$l2" else "$l1\n$l2\n$extra", pct)
     }
 
     // ------------------------------------------------------------------ probe
@@ -143,8 +177,10 @@ class VideoCleaner(
             list.add(buf.toArray())
             m.release()
             buf.release()
-            if (list.size % 6 == 0 && info.durationUs > 0) {
-                progress("Lượt 1/2 · dò mặt nạ watermark", (pts * 20 / info.durationUs).toInt().coerceIn(0, 20))
+            if (list.size % 6 == 0) {
+                val tot = if (totalFrames > 0) "~$totalFrames" else "?"
+                val pct = if (info.durationUs > 0) (pts * 20 / info.durationUs).toInt().coerceIn(0, 20) else 0
+                progress("Lượt 1/2 · dò mặt nạ watermark\nFrame ${list.size}/$tot", pct)
             }
         }
         return list
@@ -229,6 +265,15 @@ class VideoCleaner(
         enc.configure(ef, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
         enc.start()
 
+        if (mode == Mode.CLONE) {
+            gl = try {
+                GlClone()
+            } catch (e: Throwable) {
+                progress("Cảnh báo: OpenGL lỗi (${e.message?.take(120)}) → dùng Telea thay cho Clone", 20)
+                null
+            }
+        }
+
         val swap = info.rotation == 90 || info.rotation == 270
         val uw = if (swap) info.h else info.w
         val uh = if (swap) info.w else info.h
@@ -238,6 +283,8 @@ class VideoCleaner(
 
         try {
             decodeLoop(info) { frame, pts, i ->
+                if (i == 0) pass2Start = SystemClock.elapsedRealtime()
+                report2(i, "đang xử lý frame này…", force = true)
                 val full = Mat.zeros(frame.size(), CvType.CV_8UC1)
                 val acc = Mat.zeros(band.height, band.width, CvType.CV_8UC1)
                 for (k in maxOf(0, i - 1)..minOf(masks.size - 1, i + 1)) {
@@ -253,7 +300,7 @@ class VideoCleaner(
                     outFrame = Mat()
                     Imgproc.cvtColor(full, outFrame, Imgproc.COLOR_GRAY2BGR)
                 } else {
-                    Inpainter.clean(frame, full, mode)
+                    Inpainter.clean(frame, full, mode, gl) { step -> report2(i, step) }
                 }
                 full.release()
 
@@ -263,12 +310,6 @@ class VideoCleaner(
                 if (outFrame !== frame) outFrame.release()
 
                 lastPts = pts
-                if (i % 4 == 0 && info.durationUs > 0) {
-                    progress(
-                        "Lượt 2/2 · xoá watermark (${mode.label})",
-                        20 + (pts * 78 / info.durationUs).toInt().coerceIn(0, 78)
-                    )
-                }
             }
 
             // kết thúc video
@@ -287,6 +328,8 @@ class VideoCleaner(
             muxer.stop()
             ok = true
         } finally {
+            runCatching { gl?.close() }
+            gl = null
             runCatching { enc.stop() }
             enc.release()
             runCatching { muxer.release() }
