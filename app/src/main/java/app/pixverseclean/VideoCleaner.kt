@@ -16,6 +16,7 @@ import org.opencv.core.Core
 import org.opencv.core.CvType
 import org.opencv.core.Mat
 import org.opencv.core.MatOfByte
+import org.opencv.core.Size
 import org.opencv.imgcodecs.Imgcodecs
 import org.opencv.imgproc.Imgproc
 import java.nio.ByteBuffer
@@ -30,6 +31,7 @@ class VideoCleaner(
     private val ctx: Context,
     private val uri: Uri,
     private val mode: Mode,
+    private val maskUri: Uri? = null,
     private val progress: (String, Int) -> Unit
 ) {
     private class Info(
@@ -47,8 +49,9 @@ class VideoCleaner(
         val info = probe()
         totalFrames = if (info.durationUs > 0) (info.durationUs * info.fps / 1_000_000L).toInt() else 0
         progress("Lượt 1/2 · dò mặt nạ watermark\nđang bắt đầu…", 0)
-        val masks = scanMasks(info)
-        totalFrames = masks.size
+        val external = maskUri != null
+        val masks = if (external) loadExternalMasks(info) else scanMasks(info)
+        if (!external) totalFrames = masks.size
         progress("Lượt 2/2 · xoá watermark (${mode.label})\nđang khởi tạo…", 20)
         return encodePass(info, masks)
     }
@@ -73,16 +76,16 @@ class VideoCleaner(
         val eta = if (i > 0) fmtDur(per * (n - i)) else "…"
         val pct = 20 + (i * 78L / n).toInt().coerceIn(0, 78)
         val fb = if (mode == Mode.CLONE && gl?.broken != false) " · Telea dự phòng" else ""
-        val l1 = "Lượt 2/2 · ${mode.label}$fb"
+        val l1 = "Lượt 2/2 · ${mode.label}$fb" + if (maskUri != null) " · mask ngoài" else ""
         val l2 = "Frame ${i + 1}/$n · " + String.format(Locale.US, "%.2f", per) + " s/frame · còn ~$eta"
         progress(if (extra.isEmpty()) "$l1\n$l2" else "$l1\n$l2\n$extra", pct)
     }
 
     // ------------------------------------------------------------------ probe
-    private fun probe(): Info {
+    private fun probe(u: Uri = uri): Info {
         val ex = MediaExtractor()
         try {
-            ex.setDataSource(ctx, uri, null)
+            ex.setDataSource(ctx, u, null)
             var v = -1
             var a = -1
             for (i in 0 until ex.trackCount) {
@@ -107,9 +110,9 @@ class VideoCleaner(
     }
 
     // ------------------------------------------------------------------ decode loop
-    private fun decodeLoop(info: Info, onFrame: (Mat, Long, Int) -> Unit) {
+    private fun decodeLoop(info: Info, src: Uri = uri, onFrame: (Mat, Long, Int) -> Unit) {
         val ex = MediaExtractor()
-        ex.setDataSource(ctx, uri, null)
+        ex.setDataSource(ctx, src, null)
         ex.selectTrack(info.vTrack)
         val fmt = ex.getTrackFormat(info.vTrack)
         fmt.setInteger(
@@ -168,6 +171,55 @@ class VideoCleaner(
     }
 
     // ------------------------------------------------------------------ pass 1
+    /**
+     * Mask ngoài: đọc video mask, frame i của mask = mặt nạ của frame i của video gốc. Trắng (>127) = vùng xoá.
+     * Dùng y nguyên: không dò, không gộp ±1 khung, không nở/co, không đo độ giống.
+     * Nếu mask khác kích thước thì phóng/thu (nearest) cho vừa khung video gốc.
+     */
+    private fun loadExternalMasks(info: Info): List<ByteArray> {
+        val mu = maskUri!!
+        val mi = probe(mu)
+        val swap = info.rotation == 90 || info.rotation == 270
+        val uw = if (swap) info.h else info.w
+        val uh = if (swap) info.w else info.h
+        val list = ArrayList<ByteArray>()
+        decodeLoop(mi, mu) { frame, _, _ ->
+            val g = Mat()
+            Imgproc.cvtColor(frame, g, Imgproc.COLOR_BGR2GRAY)
+            val m = Mat()
+            Imgproc.threshold(g, m, 127.0, 255.0, Imgproc.THRESH_BINARY)
+            g.release()
+            val out = if (m.cols() != uw || m.rows() != uh) {
+                val r = Mat()
+                Imgproc.resize(m, r, Size(uw.toDouble(), uh.toDouble()), 0.0, 0.0, Imgproc.INTER_NEAREST)
+                m.release()
+                r
+            } else m
+            val buf = MatOfByte()
+            Imgcodecs.imencode(".png", out, buf)
+            list.add(buf.toArray())
+            out.release()
+            buf.release()
+            if (list.size % 6 == 0) {
+                val tot = if (totalFrames > 0) "~$totalFrames" else "?"
+                val pct = if (mi.durationUs > 0) (list.size * 1_000_000L * 20 / (mi.durationUs * mi.fps)).toInt().coerceIn(0, 20) else 0
+                progress("Lượt 1/2 · đọc video mask\nFrame ${list.size}/$tot", pct)
+            }
+        }
+        require(list.isNotEmpty()) { "Video mask không có frame nào" }
+        return list
+    }
+
+    /** Mặt nạ cả khung cho frame i (mask ngắn hơn video thì dùng lại frame mask cuối). */
+    private fun externalFull(masks: List<ByteArray>, i: Int, frame: Mat): Mat {
+        val mk = loadMask(masks[minOf(i, masks.size - 1)])
+        if (mk.rows() == frame.rows() && mk.cols() == frame.cols()) return mk
+        val r = Mat()
+        Imgproc.resize(mk, r, frame.size(), 0.0, 0.0, Imgproc.INTER_NEAREST)
+        mk.release()
+        return r
+    }
+
     private fun scanMasks(info: Info): List<ByteArray> {
         val list = ArrayList<ByteArray>()
         decodeLoop(info) { frame, pts, _ ->
@@ -285,15 +337,20 @@ class VideoCleaner(
             decodeLoop(info) { frame, pts, i ->
                 if (i == 0) pass2Start = SystemClock.elapsedRealtime()
                 report2(i, "đang xử lý frame này…", force = true)
-                val full = Mat.zeros(frame.size(), CvType.CV_8UC1)
-                val acc = Mat.zeros(band.height, band.width, CvType.CV_8UC1)
-                for (k in maxOf(0, i - 1)..minOf(masks.size - 1, i + 1)) {
-                    val mk = loadMask(masks[k])
-                    if (mk.rows() == acc.rows() && mk.cols() == acc.cols()) Core.bitwise_or(acc, mk, acc)
-                    mk.release()
+                val full: Mat
+                if (maskUri != null) {
+                    full = externalFull(masks, i, frame)
+                } else {
+                    full = Mat.zeros(frame.size(), CvType.CV_8UC1)
+                    val acc = Mat.zeros(band.height, band.width, CvType.CV_8UC1)
+                    for (k in maxOf(0, i - 1)..minOf(masks.size - 1, i + 1)) {
+                        val mk = loadMask(masks[k])
+                        if (mk.rows() == acc.rows() && mk.cols() == acc.cols()) Core.bitwise_or(acc, mk, acc)
+                        mk.release()
+                    }
+                    acc.copyTo(Mat(full, band))
+                    acc.release()
                 }
-                acc.copyTo(Mat(full, band))
-                acc.release()
 
                 var outFrame = frame
                 if (mode == Mode.MASK) {

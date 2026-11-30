@@ -9,6 +9,7 @@ import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.provider.OpenableColumns
 import android.view.Gravity
 import android.view.View
 import android.widget.LinearLayout
@@ -26,6 +27,8 @@ class MainActivity : Activity() {
     private val textDim = Color.parseColor("#9AA3B2")
 
     private var mode = Mode.FAST
+    private var maskUri: Uri? = null
+    private lateinit var maskLabel: TextView
     private val modeButtons = LinkedHashMap<Mode, TextView>()
     private lateinit var status: TextView
     private lateinit var bar: ProgressBar
@@ -82,6 +85,15 @@ class MainActivity : Activity() {
         }
         root.addView(row)
 
+        root.addView(label("VIDEO MASK (tuỳ chọn)", 12f, textDim, bold = true))
+        maskLabel = label("", 13f, textMain).apply { setPadding(0, dp(6), 0, dp(8)) }
+        root.addView(maskLabel)
+        val mrow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        mrow.addView(pill("Chọn video mask") { pickMask() }, LinearLayout.LayoutParams(0, -2, 1f).apply { rightMargin = dp(8) })
+        mrow.addView(pill("Bỏ mask") { maskUri = null; refreshMask() }, LinearLayout.LayoutParams(0, -2, 1f))
+        root.addView(mrow, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(16) })
+        refreshMask()
+
         root.addView(pill("Chọn video để xử lý", accent, Color.WHITE) { pick() })
 
         bar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
@@ -102,6 +114,25 @@ class MainActivity : Activity() {
             setBackgroundColor(bg)
             addView(root)
         }
+    }
+
+    private fun refreshMask() {
+        val u = maskUri
+        maskLabel.text = if (u == null) "Không dùng · tự dò watermark"
+        else "Dùng mask: " + (nameOf(u) ?: "video mask") + "\n(áp dụng y nguyên, frame i của mask = frame i của video)"
+    }
+
+    private fun nameOf(u: Uri): String? =
+        contentResolver.query(u, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+            if (c.moveToFirst()) c.getString(0) else null
+        }
+
+    private fun pickMask() {
+        val i = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "video/*"
+        }
+        startActivityForResult(i, 11)
     }
 
     private fun refreshModes() {
@@ -153,6 +184,15 @@ class MainActivity : Activity() {
     @Deprecated("Deprecated in Java")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == 11) {
+            val mu = data?.data
+            if (resultCode == RESULT_OK && mu != null) {
+                runCatching { contentResolver.takePersistableUriPermission(mu, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+                maskUri = mu
+                refreshMask()
+            }
+            return
+        }
         if (requestCode != 10 || resultCode != RESULT_OK || data == null) return
         val uris = ArrayList<Uri>()
         data.data?.let { uris.add(it) }
@@ -160,7 +200,7 @@ class MainActivity : Activity() {
         if (uris.isEmpty()) return
         for (u in uris) {
             runCatching { contentResolver.takePersistableUriPermission(u, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
-            Jobs.queue.add(Job(u, mode))
+            Jobs.queue.add(Job(u, mode, maskUri))
         }
         Jobs.cancel = false
         status.text = "Đã thêm ${uris.size} video vào hàng đợi"

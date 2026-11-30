@@ -11,7 +11,8 @@ enum class Mode(val label: String) {
     MASK("Chỉ xuất mặt nạ")
 }
 
-data class Job(val uri: Uri, val mode: Mode)
+/** maskUri != null: dùng thẳng video mask này (trắng = vùng xoá), bỏ qua bộ dò watermark. */
+data class Job(val uri: Uri, val mode: Mode, val maskUri: Uri? = null)
 
 /** Trạng thái dùng chung giữa Activity và Service. */
 object Jobs {

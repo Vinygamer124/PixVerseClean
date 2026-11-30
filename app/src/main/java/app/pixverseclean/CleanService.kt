@@ -52,7 +52,7 @@ class CleanService : Service() {
                     n0++
                     val tag = "[$n0] "
                     try {
-                        VideoCleaner(this, job.uri, job.mode) { t, p ->
+                        VideoCleaner(this, job.uri, job.mode, job.maskUri) { t, p ->
                             Jobs.emit(tag + t, p)
                             update(tag + t, p)
                         }.run()
