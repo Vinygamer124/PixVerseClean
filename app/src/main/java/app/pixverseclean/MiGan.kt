@@ -77,9 +77,6 @@ class MiGan(ctx: Context) : AutoCloseable {
 
     private fun create(bytes: ByteArray, b: Backend): OrtSession {
         val o = OrtSession.SessionOptions()
-        o.addFreeDimensionOverrideByName("batch_size", 1)
-        o.addFreeDimensionOverrideByName("height", N.toLong())
-        o.addFreeDimensionOverrideByName("width", N.toLong())
         o.setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT)
         when (b) {
             Backend.NNAPI -> o.addNnapi(EnumSet.of(NNAPIFlags.USE_FP16, NNAPIFlags.CPU_DISABLED))
