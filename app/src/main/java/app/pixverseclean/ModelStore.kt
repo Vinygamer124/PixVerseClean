@@ -31,9 +31,10 @@ object Models {
         HF + "andraniksargsyan/migan/resolve/main/migan_pipeline_v2.onnx", 28,
         conv = Cfg(2, false, 2)        // uint8, mask 255 = giữ, 0 = lấp
     )
-    val DEEPFILL = ModelSpec(
-        "deepfill_q", "DeepFill v2", "deepfill_q.onnx",
-        HF + "ford442/deepfillv2-inpainting/resolve/main/onnx/model_quantized.onnx", 25
+    val AOTGAN = ModelSpec(
+        "aotgan", "AOT-GAN", "aotgan.onnx",
+        HF + "qualcomm/AOT-GAN/resolve/d845c4d21f7f189a253fc45366a43780fb7a21e6/AOT-GAN.onnx", 61,
+        sha256 = "7bbd8b521bbcb225027870c75be14396f1481ba29b6e4638d4e8715e0e06812f"
     )
     val LAMA = ModelSpec(
         "lama", "LaMa INT4/INT8", "lama_int4_int8_r4.onnx",

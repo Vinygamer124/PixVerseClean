@@ -129,9 +129,12 @@ object Inpainter {
                 Core.meanStdDev(hp, mu, sd, ring)
                 sigma = sd.get(0, 0)[0]
             }
-            val noise = mat()
-            noise.create(crop.size(), CvType.CV_32FC3)
-            Core.randn(noise, 0.0, sigma)
+            // grain chỉ theo độ sáng (3 kênh cùng giá trị) -> không sinh nhiễu màu; sigma bị chặn
+            val sg = if (sigma.isNaN()) 0.0 else minOf(sigma, 3.0)
+            val n1 = mat()
+            n1.create(crop.size(), CvType.CV_32FC1)
+            Core.randn(n1, 0.0, sg)
+            val noise = mat(); Core.merge(listOf(n1, n1, n1), noise)
             Core.multiply(noise, soft3, noise)
             Core.multiply(noise, Scalar(0.8, 0.8, 0.8), noise)
             Core.add(f32, noise, f32)

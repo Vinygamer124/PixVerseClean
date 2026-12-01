@@ -7,7 +7,7 @@ App Android (Kotlin) xoá watermark **PixVerse.ai** khỏi video bằng **MI-GAN
    (52% chiều rộng bên phải, 14% chiều cao phía trên). `WatermarkDetector` tìm vật thể trắng xám, ít bão hoà, sáng hơn
    nền cục bộ; lõi sáng + viền mờ dính lõi, lấp lỗ, nở vài pixel. Mặt nạ mọi khung được gộp ±1 khung để chống chớp.
 2. **Xoá**:
-   - *MI-GAN (mặc định)*: model tải từ Hugging Face khi bấm chế độ (MI-GAN, DeepFill v2, LaMa INT4/INT8), lưu trong bộ nhớ app, chạy bằng ONNX Runtime. Cắt cửa sổ ngữ cảnh quanh mặt nạ,
+   - *MI-GAN (mặc định)*: model tải từ Hugging Face khi bấm chế độ (MI-GAN, AOT-GAN, LaMa INT4/INT8), lưu trong bộ nhớ app, chạy bằng ONNX Runtime. Cắt cửa sổ ngữ cảnh quanh mặt nạ,
      đưa về 512×512, model lấp vùng mặt nạ, rồi trộn ngược vào khung (mép mềm + grain). Lần đầu app đo tốc độ NNAPI (GPU/NPU) và XNNPACK (CPU)
      rồi chọn cái nhanh hơn; tên backend hiện trên thanh tiến trình. Lỗi model -> tự dùng Telea.
    - *Nhanh*: Telea inpainting trên vùng nhỏ + thêm lại grain theo nhiễu của nền xung quanh.

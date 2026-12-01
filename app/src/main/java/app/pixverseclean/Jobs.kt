@@ -7,7 +7,7 @@ import java.util.concurrent.ConcurrentLinkedQueue
 
 enum class Mode(val label: String, val model: ModelSpec? = null) {
     MIGAN("MI-GAN · AI (GPU)", Models.MIGAN),
-    DEEPFILL("DeepFill v2 · AI", Models.DEEPFILL),
+    AOTGAN("AOT-GAN · AI", Models.AOTGAN),
     LAMA("LaMa INT4/INT8 · AI (rất nặng)", Models.LAMA),
     FAST("Nhanh · Telea"),
     CLONE("Clone · giữ chi tiết"),
