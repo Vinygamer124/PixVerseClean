@@ -32,8 +32,8 @@ object Models {
         conv = Cfg(2, false, 2)        // uint8, mask 255 = giữ, 0 = lấp
     )
     val DEEPFILL = ModelSpec(
-        "deepfill", "DeepFill v2", "deepfillv2.onnx",
-        HF + "ford442/deepfillv2-inpainting/resolve/main/onnx/deepfillv2.onnx", 25
+        "deepfill_q", "DeepFill v2", "deepfill_q.onnx",
+        HF + "ford442/deepfillv2-inpainting/resolve/main/onnx/model_quantized.onnx", 25
     )
     val LAMA = ModelSpec(
         "lama", "LaMa INT4/INT8", "lama_int4_int8_r4.onnx",
